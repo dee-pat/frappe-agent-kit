@@ -26,6 +26,7 @@ pin `frappe-app-dev`, `code-style` and `frappe-code-review` from there, and
 | `templates/semgrep-pr.yml`           | Read-only, report-only GitHub Actions workflow that runs `semgrep-pr.sh` on pull requests         |
 | `templates/claude-settings.json`     | Claude Code deny rules for site config reads and destructive or disclosing `bench` commands       |
 | `templates/codex.rules`              | The matching Codex `prefix_rule` entries, each with `match` and `not_match` examples              |
+| [`actions/setup-test-site/`](docs/shared-ci-test-site.md) | Create a fresh bench and install a checked-out app on a disposable CI site |
 | `templates/ci.yml`                   | Server and UI CI jobs on a fresh bench and test site, with a pinned `FRAPPE_VERSION`              |
 | `templates/nightly.yml`              | Scheduled slow suites that report failures to one labelled issue and close it on recovery         |
 | `templates/verification.md`          | Definition of done, verification evidence and a required-gates table for an app's docs            |

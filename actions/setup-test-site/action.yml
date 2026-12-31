@@ -1,0 +1,48 @@
+name: Set up a Frappe CI test site
+description: Create a fresh bench and install the checked-out app on a disposable test site.
+
+inputs:
+  app-name:
+    description: Python package name of the checked-out Frappe app.
+    required: true
+  site:
+    description: Name of the disposable site to create.
+    required: true
+  frappe-version:
+    description: Frappe Git ref passed to bench init.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Set up bench
+      shell: bash
+      env:
+        FRAPPE_VERSION: ${{ inputs.frappe-version }}
+      run: |
+        python_path="$(command -v python)"
+        job_dir="$(mktemp -d "$RUNNER_TEMP/frappe-ci-bench.XXXXXX")"
+        python -m venv "$job_dir/tools"
+        "$job_dir/tools/bin/pip" install frappe-bench
+        npm install --prefix "$job_dir" yarn@1.22.22
+        echo "$job_dir/tools/bin" >> "$GITHUB_PATH"
+        echo "$job_dir/node_modules/.bin" >> "$GITHUB_PATH"
+        export PATH="$job_dir/tools/bin:$job_dir/node_modules/.bin:$PATH"
+        BENCH_ROOT="$job_dir/frappe-bench"
+        echo "BENCH_ROOT=$BENCH_ROOT" >> "$GITHUB_ENV"
+        bench init --frappe-branch "$FRAPPE_VERSION" --skip-redis-config-generation --skip-assets --python "$python_path" "$BENCH_ROOT"
+        test -f "$BENCH_ROOT/sites/common_site_config.json"
+
+    - name: Install app on a test site
+      shell: bash
+      working-directory: ${{ env.BENCH_ROOT }}
+      env:
+        APP_NAME: ${{ inputs.app-name }}
+        SITE: ${{ inputs.site }}
+        CI: "Yes"
+      run: |
+        bench get-app "$APP_NAME" "file://$GITHUB_WORKSPACE"
+        bench setup requirements --dev
+        bench new-site --db-root-username root --db-root-password root --admin-password admin "$SITE"
+        bench --site "$SITE" set-config allow_tests true
+        bench --site "$SITE" install-app "$APP_NAME"

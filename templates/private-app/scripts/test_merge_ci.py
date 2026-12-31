@@ -94,6 +94,36 @@ class MainCITests(unittest.TestCase):
 		self.assertEqual(self.sleep.call_count, 2)
 		self.assertEqual(query.call_count, 4)
 
+	def test_retries_incomplete_job_snapshot_after_workflow_success(self):
+		jobs = passing_jobs()
+		pending = [
+			{**job, "status": "in_progress", "conclusion": None} if job["name"] == "Server" else job
+			for job in jobs
+		]
+		query = Mock(
+			side_effect=[
+				[{"workflow_runs": [workflow_run()]}],
+				[{"jobs": pending}],
+				[{"jobs": jobs}],
+			]
+		)
+		self.assertEqual(merge_ci.MainCI(query, REPO).wait(SHA), "https://example.test/runs/10")
+		self.assertEqual(query.call_args_list[-1], query.call_args_list[-2])
+		self.sleep.assert_called_once()
+
+	def test_pending_job_retries_are_bounded_by_attempts_and_overall_deadline(self):
+		jobs = passing_jobs()
+		next(job for job in jobs if job["name"] == "Server").update(status="queued", conclusion=None)
+		for timeout, retries in [(1800, 3), (3, 0)]:
+			with self.subTest(timeout=timeout):
+				self.sleep.reset_mock()
+				run_response = [{"workflow_runs": [workflow_run()]}]
+				query = Mock(side_effect=[run_response] + [[{"jobs": jobs}]] * (1 + retries))
+				with self.assertRaisesRegex(ValueError, r"pending jobs \(Server\).*--resume"):
+					merge_ci.MainCI(query, REPO, timeout=timeout).wait(SHA)
+				self.assertEqual(query.call_count, 2 + retries)
+				self.assertEqual(self.sleep.call_count, retries)
+
 	def test_selects_latest_run_instead_of_older_success(self):
 		query = Mock(
 			return_value=[
@@ -140,8 +170,6 @@ class MainCITests(unittest.TestCase):
 	def test_rejects_required_jobs_without_successful_completion(self):
 		for name in merge_ci.REQUIRED_CHECKS:
 			for status, conclusion in [
-				("queued", None),
-				("in_progress", None),
 				("completed", "failure"),
 				("completed", "cancelled"),
 				("completed", "skipped"),
@@ -154,6 +182,7 @@ class MainCITests(unittest.TestCase):
 					query = Mock(return_value=[{"jobs": jobs}])
 					with self.assertRaisesRegex(ValueError, f"job {name} did not succeed"):
 						merge_ci.MainCI(query, REPO).verify(workflow_run())
+					query.assert_called_once()
 
 	def test_times_out_without_run_or_with_pending_run(self):
 		for runs in [[], [workflow_run(status="queued", conclusion=None)]]:
